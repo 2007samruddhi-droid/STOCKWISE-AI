@@ -1,0 +1,611 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>3D Tic Tac Toe</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            min-height: 100vh;
+            color: #fff;
+            overflow-x: hidden;
+            background: linear-gradient(-45deg, #0f0c29, #302b63, #24243e, #1b2a49);
+            background-size: 400% 400%;
+            animation: bgShift 16s ease infinite;
+        }
+
+        @keyframes bgShift {
+            0% {
+                background-position: 0% 50%;
+            }
+
+            50% {
+                background-position: 100% 50%;
+            }
+
+            100% {
+                background-position: 0% 50%;
+            }
+        }
+
+        /* ---------- Floating background shapes ---------- */
+        .bg-shapes {
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        .bg-shapes span {
+            position: absolute;
+            bottom: -80px;
+            font-weight: 800;
+            opacity: .12;
+            animation: rise linear infinite;
+        }
+
+        @keyframes rise {
+            to {
+                transform: translateY(-120vh) rotate(360deg);
+            }
+        }
+
+        .content {
+            position: relative;
+            z-index: 1;
+        }
+
+        .title {
+            font-weight: 800;
+            letter-spacing: 3px;
+            text-shadow: 0 0 25px rgba(122, 90, 255, .8);
+            animation: floatTitle 3s ease-in-out infinite;
+        }
+
+        @keyframes floatTitle {
+
+            0%,
+            100% {
+                transform: translateY(0);
+            }
+
+            50% {
+                transform: translateY(-6px);
+            }
+        }
+
+        /* ---------- Scoreboard ---------- */
+        .score {
+            background: rgba(255, 255, 255, .1);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, .2);
+            border-radius: 14px;
+            padding: 8px 18px;
+            min-width: 100px;
+            transition: transform .3s, box-shadow .3s;
+        }
+
+        .score.active {
+            transform: translateY(-4px) scale(1.06);
+            box-shadow: 0 0 20px rgba(122, 90, 255, .7);
+        }
+
+        .x-color {
+            color: #ff6b9d;
+        }
+
+        .o-color {
+            color: #4de8ff;
+        }
+
+        #status {
+            min-height: 36px;
+            font-size: 1.3rem;
+            font-weight: 600;
+            transition: all .3s;
+        }
+
+        #status.pop {
+            animation: statusPop .5s ease;
+        }
+
+        @keyframes statusPop {
+            0% {
+                transform: scale(.6);
+                opacity: 0;
+            }
+
+            60% {
+                transform: scale(1.2);
+            }
+
+            100% {
+                transform: scale(1);
+                opacity: 1;
+            }
+        }
+
+        /* ---------- 3D Board ---------- */
+        .scene {
+            perspective: 1000px;
+            width: min(92vw, 420px);
+            margin: 0 auto;
+        }
+
+        .board {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 12px;
+            padding: 14px;
+            border-radius: 24px;
+            background: rgba(255, 255, 255, .06);
+            border: 1px solid rgba(255, 255, 255, .15);
+            box-shadow: 0 30px 60px rgba(0, 0, 0, .5), inset 0 0 30px rgba(255, 255, 255, .05);
+            transform-style: preserve-3d;
+            transition: transform .25s ease-out;
+            animation: boardIn 1s cubic-bezier(.2, .8, .2, 1) backwards;
+        }
+
+        @keyframes boardIn {
+            from {
+                opacity: 0;
+                transform: rotateX(80deg) translateZ(-200px);
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        .board.win-spin {
+            animation: boardSpin 1.2s ease;
+        }
+
+        @keyframes boardSpin {
+            0% {
+                transform: rotateY(0)
+            }
+
+            100% {
+                transform: rotateY(360deg)
+            }
+        }
+
+        /* ---------- Cell (3D cube-like tile) ---------- */
+        .cell {
+            aspect-ratio: 1 / 1;
+            position: relative;
+            transform-style: preserve-3d;
+            cursor: pointer;
+            border: 0;
+            padding: 0;
+            background: none;
+            animation: cellIn .6s ease backwards;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        @keyframes cellIn {
+            from {
+                opacity: 0;
+                transform: translateZ(-150px) rotateX(90deg);
+            }
+
+            to {
+                opacity: 1;
+            }
+        }
+
+        .cell .tile {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 16px;
+            background: linear-gradient(145deg, #3b3f8f, #24275e);
+            box-shadow: 0 8px 0 #171a42, 0 14px 22px rgba(0, 0, 0, .45);
+            transform-style: preserve-3d;
+            transition: transform .25s, box-shadow .25s, background .3s;
+        }
+
+        .cell:not(.filled):not(.locked):hover .tile {
+            transform: translateZ(18px) rotateX(10deg) rotateY(-8deg);
+            box-shadow: 0 14px 0 #171a42, 0 26px 30px rgba(0, 0, 0, .5);
+            background: linear-gradient(145deg, #4a4fb5, #2e3280);
+        }
+
+        .cell:not(.filled):not(.locked):active .tile {
+            transform: translateZ(0) scale(.95);
+            box-shadow: 0 3px 0 #171a42;
+        }
+
+        .cell.filled {
+            cursor: default;
+        }
+
+        .cell.filled .tile {
+            transform: translateZ(4px);
+            box-shadow: 0 4px 0 #171a42, 0 8px 14px rgba(0, 0, 0, .4);
+        }
+
+        .mark {
+            font-size: clamp(3rem, 16vw, 5.5rem);
+            font-weight: 900;
+            line-height: 1;
+            transform-style: preserve-3d;
+            animation: dropIn .7s cubic-bezier(.3, 1.6, .5, 1) both;
+        }
+
+        @keyframes dropIn {
+            0% {
+                transform: translateZ(300px) rotateX(120deg) rotateY(180deg) scale(.2);
+                opacity: 0;
+            }
+
+            60% {
+                opacity: 1;
+            }
+
+            100% {
+                transform: translateZ(30px) rotateX(0) rotateY(0) scale(1);
+            }
+        }
+
+        .mark.x {
+            color: #ff6b9d;
+            text-shadow: 0 0 18px #ff2e7a, 0 6px 0 #a1224f, 0 10px 14px rgba(0, 0, 0, .5);
+        }
+
+        .mark.o {
+            color: #4de8ff;
+            text-shadow: 0 0 18px #00c8ff, 0 6px 0 #11788c, 0 10px 14px rgba(0, 0, 0, .5);
+        }
+
+        .cell.win .tile {
+            background: linear-gradient(145deg, #2cb67d, #1a7f56);
+            box-shadow: 0 4px 0 #0f4d34, 0 0 30px rgba(44, 182, 125, .9);
+            animation: winPulse .8s ease-in-out infinite alternate;
+        }
+
+        @keyframes winPulse {
+            from {
+                transform: translateZ(10px) scale(1);
+            }
+
+            to {
+                transform: translateZ(60px) scale(1.08) rotateY(8deg);
+            }
+        }
+
+        .cell.thinking-block {
+            pointer-events: none;
+        }
+
+        /* ---------- Controls ---------- */
+        .btn-glow {
+            border: 0;
+            font-weight: 700;
+            border-radius: 12px;
+            transition: transform .2s, box-shadow .2s;
+        }
+
+        .btn-glow:hover {
+            transform: translateY(-3px) scale(1.04);
+            box-shadow: 0 8px 20px rgba(122, 90, 255, .6);
+        }
+
+        .mode-select {
+            background-color: rgba(255, 255, 255, .12);
+            color: #fff;
+            border-color: rgba(255, 255, 255, .25);
+        }
+
+        .mode-select option {
+            color: #000;
+        }
+
+        /* ---------- Confetti ---------- */
+        .confetti {
+            position: fixed;
+            top: -20px;
+            width: 10px;
+            height: 14px;
+            z-index: 2000;
+            pointer-events: none;
+            animation: fall linear forwards;
+        }
+
+        @keyframes fall {
+            to {
+                transform: translateY(110vh) rotate(720deg);
+                opacity: .8;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <div class="bg-shapes" id="bgShapes"></div>
+
+    <div class="content container py-4 text-center">
+        <h1 class="title display-5 mb-4">❌ Tic Tac Toe ⭕</h1>
+
+        <!-- Scores -->
+        <div class="d-flex justify-content-center gap-3 mb-3">
+            <div class="score" id="scoreX"><small class="d-block x-color fw-bold">Player X</small><strong id="xWins"
+                    class="fs-3">0</strong></div>
+            <div class="score" id="scoreD"><small class="d-block opacity-75 fw-bold">Draws</small><strong id="draws"
+                    class="fs-3">0</strong></div>
+            <div class="score" id="scoreO"><small class="d-block o-color fw-bold">Player O</small><strong id="oWins"
+                    class="fs-3">0</strong></div>
+        </div>
+
+        <!-- Options -->
+        <div class="d-flex flex-wrap justify-content-center gap-2 mb-3">
+            <select id="mode" class="form-select w-auto mode-select">
+                <option value="ai" selected>🤖 vs Computer</option>
+                <option value="pvp">👥 2 Players</option>
+            </select>
+            <select id="difficulty" class="form-select w-auto mode-select">
+                <option value="easy">Easy</option>
+                <option value="medium">Medium</option>
+                <option value="hard" selected>Hard (unbeatable)</option>
+            </select>
+        </div>
+
+        <div id="status" class="mb-3"></div>
+
+        <!-- Board -->
+        <div class="scene">
+            <div class="board" id="board"></div>
+        </div>
+
+        <div class="mt-4 d-flex justify-content-center gap-2">
+            <button id="newRound" class="btn btn-warning btn-glow px-4">🔄 New Round</button>
+            <button id="resetAll" class="btn btn-outline-light btn-glow px-4">♻️ Reset Scores</button>
+        </div>
+        <p class="mt-3 small opacity-50">Move your mouse over the board to tilt it in 3D</p>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const boardEl = document.getElementById("board");
+        const statusEl = document.getElementById("status");
+        const modeEl = document.getElementById("mode");
+        const diffEl = document.getElementById("difficulty");
+
+        const WIN_LINES = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
+
+        let board = Array(9).fill("");
+        let current = "X";
+        let gameOver = false;
+        let busy = false;
+        let roundId = 0;
+        let starter = "X";
+        const scores = { X: 0, O: 0, draw: 0 };
+
+        /* ---------- Floating background symbols ---------- */
+        (function makeBg() {
+            const wrap = document.getElementById("bgShapes");
+            for (let i = 0; i < 22; i++) {
+                const s = document.createElement("span");
+                s.textContent = Math.random() > 0.5 ? "X" : "O";
+                s.style.left = Math.random() * 100 + "vw";
+                s.style.fontSize = (30 + Math.random() * 70) + "px";
+                s.style.color = s.textContent === "X" ? "#ff6b9d" : "#4de8ff";
+                s.style.animationDuration = (12 + Math.random() * 18) + "s";
+                s.style.animationDelay = (-Math.random() * 20) + "s";
+                wrap.appendChild(s);
+            }
+        })();
+
+        /* ---------- Build board ---------- */
+        function buildBoard() {
+            boardEl.innerHTML = "";
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement("button");
+                cell.className = "cell";
+                cell.type = "button";
+                cell.dataset.i = i;
+                cell.setAttribute("aria-label", "Cell " + (i + 1));
+                cell.style.animationDelay = (i * 0.06) + "s";
+                cell.innerHTML = '<div class="tile"></div>';
+                cell.addEventListener("click", () => onCellClick(i));
+                boardEl.appendChild(cell);
+            }
+        }
+
+        function cellEl(i) { return boardEl.children[i]; }
+
+        function placeMark(i, player) {
+            board[i] = player;
+            const cell = cellEl(i);
+            cell.classList.add("filled");
+            const mark = document.createElement("div");
+            mark.className = "mark " + player.toLowerCase();
+            mark.textContent = player;
+            cell.querySelector(".tile").appendChild(mark);
+        }
+
+        /* ---------- Game flow ---------- */
+        function winnerOf(b) {
+            for (const line of WIN_LINES) {
+                const [a, c, d] = line;
+                if (b[a] && b[a] === b[c] && b[a] === b[d]) return { player: b[a], line };
+            }
+            return b.every(Boolean) ? { player: "draw", line: [] } : null;
+        }
+
+        function setStatus(html) {
+            statusEl.innerHTML = html;
+            statusEl.classList.remove("pop");
+            void statusEl.offsetWidth;
+            statusEl.classList.add("pop");
+        }
+
+        function updateTurnUI() {
+            document.getElementById("scoreX").classList.toggle("active", !gameOver && current === "X");
+            document.getElementById("scoreO").classList.toggle("active", !gameOver && current === "O");
+            if (gameOver) return;
+            const label = modeEl.value === "ai" && current === "O" ? "Computer is thinking..." : "Turn: ";
+            const sym = `<span class="${current === "X" ? "x-color" : "o-color"} fw-bold">${current}</span>`;
+            setStatus(modeEl.value === "ai" && current === "O" ? label : label + sym);
+        }
+
+        async function onCellClick(i) {
+            if (gameOver || busy || board[i]) return;
+            if (modeEl.value === "ai" && current === "O") return;
+            await playMove(i);
+        }
+
+        async function playMove(i) {
+            const myRound = roundId;
+            placeMark(i, current);
+
+            const result = winnerOf(board);
+            if (result) { finish(result); return; }
+
+            current = current === "X" ? "O" : "X";
+            updateTurnUI();
+
+            if (modeEl.value === "ai" && current === "O") {
+                busy = true;
+                await new Promise((r) => setTimeout(r, 650));
+                if (myRound !== roundId) return;
+                try {
+                    const res = await fetch("/api/ai-move", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ board, ai: "O", difficulty: diffEl.value })
+                    });
+                    const data = await res.json();
+                    if (myRound !== roundId) return;
+                    busy = false;
+                    if (data.move !== null && data.move !== undefined) {
+                        await playMove(data.move);
+                    }
+                } catch (e) {
+                    console.error(e);
+                    busy = false;
+                    setStatus("Could not reach the server.");
+                }
+            }
+        }
+
+        function finish(result) {
+            gameOver = true;
+            busy = false;
+            document.getElementById("scoreX").classList.remove("active");
+            document.getElementById("scoreO").classList.remove("active");
+
+            if (result.player === "draw") {
+                scores.draw++;
+                document.getElementById("draws").textContent = scores.draw;
+                setStatus("🤝 It's a draw!");
+                boardEl.classList.remove("win-spin");
+                return;
+            }
+
+            scores[result.player]++;
+            document.getElementById(result.player === "X" ? "xWins" : "oWins").textContent = scores[result.player];
+            result.line.forEach((i) => cellEl(i).classList.add("win"));
+            const cls = result.player === "X" ? "x-color" : "o-color";
+            const who = modeEl.value === "ai" && result.player === "O" ? "Computer" : "Player " + result.player;
+            setStatus(`🎉 <span class="${cls} fw-bold">${who}</span> wins!`);
+
+            boardEl.classList.remove("win-spin");
+            void boardEl.offsetWidth;
+            boardEl.classList.add("win-spin");
+            confetti();
+        }
+
+        function newRound() {
+            roundId++;
+            board = Array(9).fill("");
+            gameOver = false;
+            busy = false;
+            starter = starter === "X" ? "O" : "X";
+            current = starter;
+            boardEl.classList.remove("win-spin");
+            buildBoard();
+            updateTurnUI();
+
+            // If the computer starts this round
+            if (modeEl.value === "ai" && current === "O") {
+                const myRound = roundId;
+                busy = true;
+                setTimeout(async () => {
+                    if (myRound !== roundId) return;
+                    try {
+                        const res = await fetch("/api/ai-move", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ board, ai: "O", difficulty: diffEl.value })
+                        });
+                        const data = await res.json();
+                        if (myRound !== roundId) return;
+                        busy = false;
+                        if (data.move !== null && data.move !== undefined) await playMove(data.move);
+                    } catch (e) {
+                        busy = false;
+                        setStatus("Could not reach the server.");
+                    }
+                }, 900);
+            }
+        }
+
+        function resetAll() {
+            scores.X = scores.O = scores.draw = 0;
+            document.getElementById("xWins").textContent = "0";
+            document.getElementById("oWins").textContent = "0";
+            document.getElementById("draws").textContent = "0";
+            starter = "O";            // newRound flips it to X
+            newRound();
+        }
+
+        /* ---------- Confetti ---------- */
+        function confetti() {
+            const colors = ["#ff6b9d", "#4de8ff", "#feca57", "#1dd1a1", "#f368e0", "#ffffff"];
+            for (let i = 0; i < 100; i++) {
+                const c = document.createElement("div");
+                c.className = "confetti";
+                c.style.left = Math.random() * 100 + "vw";
+                c.style.background = colors[Math.floor(Math.random() * colors.length)];
+                c.style.animationDuration = (2 + Math.random() * 3) + "s";
+                c.style.animationDelay = (Math.random() * 0.6) + "s";
+                document.body.appendChild(c);
+                setTimeout(() => c.remove(), 6500);
+            }
+        }
+
+        /* ---------- 3D tilt following the mouse ---------- */
+        const sceneEl = document.querySelector(".scene");
+        sceneEl.addEventListener("mousemove", (e) => {
+            if (boardEl.classList.contains("win-spin")) return;
+            const r = sceneEl.getBoundingClientRect();
+            const x = (e.clientX - r.left) / r.width - 0.5;
+            const y = (e.clientY - r.top) / r.height - 0.5;
+            boardEl.style.transform = `rotateX(${(-y * 22 + 12).toFixed(1)}deg) rotateY(${(x * 22).toFixed(1)}deg)`;
+        });
+        sceneEl.addEventListener("mouseleave", () => {
+            boardEl.style.transform = "rotateX(12deg) rotateY(0deg)";
+        });
+        boardEl.style.transform = "rotateX(12deg)";
+
+        /* ---------- Events ---------- */
+        document.getElementById("newRound").addEventListener("click", newRound);
+        document.getElementById("resetAll").addEventListener("click", resetAll);
+        modeEl.addEventListener("change", resetAll);
+        diffEl.addEventListener("change", () => { if (modeEl.value === "ai") resetAll(); });
+
+        // Start: X goes first
+        starter = "O";
+        newRound();
+    </script>
+</body>
+
+</html>
