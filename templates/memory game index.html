@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Three.js Memory Game</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        html,
+        body {
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            color: #fff;
+        }
+
+        body {
+            background: linear-gradient(-45deg, #0b0b2b, #16213e, #0f3460, #3a1c71);
+            background-size: 400% 400%;
+            animation: bgShift 18s ease infinite;
+        }
+
+        @keyframes bgShift {
+            0% {
+                background-position: 0% 50%;
+            }
+
+            50% {
+                background-position: 100% 50%;
+            }
+
+            100% {
+                background-position: 0% 50%;
+            }
+        }
+
+        #scene {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            touch-action: manipulation;
+        }
+
+        .hud {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 10;
+            pointer-events: none;
+            padding-top: 14px;
+        }
+
+        .hud .interactive {
+            pointer-events: auto;
+        }
+
+        .title {
+            font-weight: 800;
+            letter-spacing: 2px;
+            text-shadow: 0 0 22px rgba(160, 130, 255, .8);
+            animation: floatTitle 3s ease-in-out infinite;
+        }
+
+        @keyframes floatTitle {
+
+            0%,
+            100% {
+                transform: translateY(0);
+            }
+
+            50% {
+                transform: translateY(-6px);
+            }
+        }
+
+        .stat {
+            background: rgba(255, 255, 255, .1);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            border: 1px solid rgba(255, 255, 255, .22);
+            border-radius: 14px;
+            padding: 6px 16px;
+            min-width: 95px;
+            animation: slideDown .7s ease backwards;
+        }
+
+        .stat:nth-child(2) {
+            animation-delay: .1s;
+        }
+
+        .stat:nth-child(3) {
+            animation-delay: .2s;
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                transform: translateY(-30px) scale(.8);
+            }
+
+            to {
+                opacity: 1;
+                transform: none;
+            }
+        }
+
+        .hint {
+            position: fixed;
+            bottom: 12px;
+            width: 100%;
+            text-align: center;
+            z-index: 10;
+            pointer-events: none;
+            opacity: .65;
+            font-size: .9rem;
+        }
+
+        .modal-content {
+            background: #1f2040;
+            color: #fff;
+            border-radius: 20px;
+            animation: zoomIn .5s ease;
+        }
+
+        @keyframes zoomIn {
+            from {
+                transform: scale(.5) rotateX(60deg);
+                opacity: 0;
+            }
+
+            to {
+                transform: none;
+                opacity: 1;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="scene"></canvas>
+
+    <div class="hud text-center">
+        <h1 class="title h2 mb-3">🧠 3D Memory Game</h1>
+        <div class="d-flex flex-wrap justify-content-center align-items-center gap-2 gap-md-3">
+            <div class="stat"><small class="d-block opacity-75">Moves</small><strong id="moves" class="fs-5">0</strong>
+            </div>
+            <div class="stat"><small class="d-block opacity-75">Time</small><strong id="time" class="fs-5">0s</strong>
+            </div>
+            <div class="stat"><small class="d-block opacity-75">Best</small><strong id="best" class="fs-5">-</strong>
+            </div>
+
+            <select id="level" class="form-select w-auto interactive">
+                <option value="6">Easy (4×3)</option>
+                <option value="8" selected>Medium (4×4)</option>
+                <option value="12">Hard (6×4)</option>
+            </select>
+            <button id="restart" class="btn btn-warning fw-bold px-4 interactive">🔄 New Game</button>
+        </div>
+    </div>
+
+    <div class="hint">Click a card to flip it · move the mouse to shift the camera</div>
+
+    <!-- Win Modal -->
+    <div class="modal fade" id="winModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content text-center p-4">
+                <h2 class="mb-3">🎉 You Won!</h2>
+                <p class="fs-5 mb-4">
+                    Moves: <strong id="winMoves"></strong> &nbsp;|&nbsp; Time: <strong id="winTime"></strong>
+                </p>
+                <button class="btn btn-success btn-lg" id="playAgain" data-bs-dismiss="modal">Play Again</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+
+    <script type="module">
+        import * as THREE from "three";
+
+        const $ = (id) => document.getElementById(id);
+        const canvas = $("scene");
+        const movesEl = $("moves"), timeEl = $("time"), bestEl = $("best"), levelEl = $("level");
+        const winModal = new bootstrap.Modal($("winModal"));
+
+        /* ============ Renderer / Scene / Camera ============ */
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x0b0b2b, 0.018);
+
+        const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 200);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 1.0));
+        const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+        sun.position.set(3, 6, 8);
+        scene.add(sun);
+        const purple = new THREE.PointLight(0x8a5cff, 60, 40);
+        purple.position.set(-7, -4, 5);
+        scene.add(purple);
+        const teal = new THREE.PointLight(0x2cb67d, 50, 40);
+        teal.position.set(7, 4, 5);
+        scene.add(teal);
+
+        /* ============ Background: stars + floating wireframes ============ */
+        const starCount = 700;
+        const starPos = new Float32Array(starCount * 3);
+        for (let i = 0; i < starCount; i++) {
+            starPos[i * 3] = (Math.random() - 0.5) * 60;
+            starPos[i * 3 + 1] = (Math.random() - 0.5) * 40;
+            starPos[i * 3 + 2] = -Math.random() * 35 + 5;
+        }
+        const starGeo = new THREE.BufferGeometry();
+        starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+        const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+            color: 0xffffff, size: 0.07, transparent: true, opacity: 0.85,
+            blending: THREE.AdditiveBlending, depthWrite: false
+        }));
+        scene.add(stars);
+
+        const floaters = [];
+        const shapeGeos = [
+            new THREE.IcosahedronGeometry(0.8),
+            new THREE.TorusKnotGeometry(0.5, 0.15, 64, 8),
+            new THREE.OctahedronGeometry(0.8),
+            new THREE.TorusGeometry(0.6, 0.18, 12, 32)
+        ];
+        const palette = [0x7f5af0, 0x2cb67d, 0xff6b6b, 0xfeca57, 0x48dbfb];
+        for (let i = 0; i < 12; i++) {
+            const mesh = new THREE.Mesh(
+                shapeGeos[i % shapeGeos.length],
+                new THREE.MeshBasicMaterial({
+                    color: palette[i % palette.length], wireframe: true,
+                    transparent: true, opacity: 0.35
+                })
+            );
+            mesh.position.set((Math.random() - 0.5) * 26, (Math.random() - 0.5) * 14, -4 - Math.random() * 10);
+            mesh.userData = {
+                spin: new THREE.Vector3(Math.random() * 0.6, Math.random() * 0.6, Math.random() * 0.4),
+                bob: Math.random() * Math.PI * 2,
+                baseY: mesh.position.y
+            };
+            scene.add(mesh);
+            floaters.push(mesh);
+        }
+
+        /* ============ Textures ============ */
+        const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+        function canvasTexture(draw) {
+            const c = document.createElement("canvas");
+            c.width = c.height = 256;
+            draw(c.getContext("2d"));
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = maxAniso;
+            return tex;
+        }
+
+        const questionTex = canvasTexture((g) => {
+            const grad = g.createLinearGradient(0, 0, 256, 256);
+            grad.addColorStop(0, "#7f5af0");
+            grad.addColorStop(1, "#2cb67d");
+            g.fillStyle = grad;
+            g.fillRect(0, 0, 256, 256);
+            g.strokeStyle = "rgba(255,255,255,.55)";
+            g.lineWidth = 10;
+            g.strokeRect(10, 10, 236, 236);
+            g.fillStyle = "#fff";
+            g.font = "bold 150px sans-serif";
+            g.textAlign = "center";
+            g.textBaseline = "middle";
+            g.shadowColor = "rgba(0,0,0,.4)";
+            g.shadowBlur = 12;
+            g.fillText("?", 128, 140);
+        });
+        const questionMat = new THREE.MeshStandardMaterial({
+            map: questionTex, roughness: 0.35, metalness: 0.15
+        });
+
+        const faceTextures = new Map();
+        function emojiTexture(emoji) {
+            if (!faceTextures.has(emoji)) {
+                faceTextures.set(emoji, canvasTexture((g) => {
+                    const grad = g.createLinearGradient(0, 0, 256, 256);
+                    grad.addColorStop(0, "#ffffff");
+                    grad.addColorStop(1, "#dfe6ff");
+                    g.fillStyle = grad;
+                    g.fillRect(0, 0, 256, 256);
+                    g.strokeStyle = "rgba(127,90,240,.6)";
+                    g.lineWidth = 10;
+                    g.strokeRect(10, 10, 236, 236);
+                    g.font = '130px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
+                    g.textAlign = "center";
+                    g.textBaseline = "middle";
+                    g.fillText(emoji, 128, 140);
+                }));
+            }
+            return faceTextures.get(emoji);
+        }
+
+        /* ============ Board ============ */
+        const board = new THREE.Group();
+        scene.add(board);
+        const cardGeo = new THREE.BoxGeometry(1, 1, 0.1);
+        const cards = [];
+        const SPACING = 1.25;
+        let cols = 4, rows = 4, camDist = 8;
+
+        function fitCamera() {
+            const w = window.innerWidth, h = window.innerHeight;
+            renderer.setSize(w, h, false);
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+
+            const tanHalf = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+            const boardW = cols * SPACING + 0.6;
+            const boardH = rows * SPACING + 2.4;       // extra room for the HUD
+            camDist = Math.max(boardH / 2 / tanHalf, boardW / 2 / (tanHalf * camera.aspect));
+            board.position.y = -0.55;
+        }
+
+        function buildBoard(deck) {
+            clearBoard();
+            cols = deck.length === 24 ? 6 : 4;
+            rows = Math.ceil(deck.length / cols);
+            fitCamera();
+
+            deck.forEach((emoji, i) => {
+                const r = Math.floor(i / cols), c = i % cols;
+                const edgeMat = new THREE.MeshStandardMaterial({ color: 0x2b2d6e, roughness: 0.4, metalness: 0.4 });
+                const faceMat = new THREE.MeshStandardMaterial({
+                    map: emojiTexture(emoji), roughness: 0.3, metalness: 0.05,
+                    emissive: 0xffffff, emissiveMap: emojiTexture(emoji), emissiveIntensity: 0.25
+                });
+                // BoxGeometry order: +x, -x, +y, -y, +z (front), -z (back)
+                const mesh = new THREE.Mesh(cardGeo, [edgeMat, edgeMat, edgeMat, edgeMat, questionMat, faceMat]);
+
+                mesh.userData = {
+                    emoji, index: i,
+                    home: new THREE.Vector3((c - (cols - 1) / 2) * SPACING, ((rows - 1) / 2 - r) * SPACING, 0),
+                    own: [edgeMat, faceMat],
+                    edgeMat, faceMat,
+                    flipped: false, matched: false,
+                    rotY: 0, rotFrom: 0, rotTo: 0, flipT: 1,
+                    pulseT: 1, shake: 0, hover: 0,
+                    introTime: -i * 0.06
+                };
+                board.add(mesh);
+                cards.push(mesh);
+            });
+        }
+
+        function clearBoard() {
+            cards.forEach((m) => {
+                board.remove(m);
+                m.userData.own.forEach((mat) => mat.dispose());
+            });
+            cards.length = 0;
+            hovered = null;
+        }
+
+        /* ============ Easing ============ */
+        const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
+        const easeOutBack = (t) => {
+            const c1 = 1.70158, c3 = c1 + 1;
+            return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+        };
+
+        /* ============ Particle bursts ============ */
+        const bursts = [];
+        function burst(pos, color, count = 40, speed = 3, life = 1.2) {
+            const positions = new Float32Array(count * 3);
+            const vel = [];
+            for (let i = 0; i < count; i++) {
+                positions[i * 3] = pos.x;
+                positions[i * 3 + 1] = pos.y;
+                positions[i * 3 + 2] = pos.z;
+                const v = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.2)
+                    .normalize().multiplyScalar(speed * (0.4 + Math.random()));
+                vel.push(v);
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+            const mat = new THREE.PointsMaterial({
+                color, size: 0.14, transparent: true, opacity: 1,
+                blending: THREE.AdditiveBlending, depthWrite: false
+            });
+            const pts = new THREE.Points(geo, mat);
+            scene.add(pts);
+            bursts.push({ pts, vel, age: 0, life });
+        }
+
+        function updateBursts(dt) {
+            for (let i = bursts.length - 1; i >= 0; i--) {
+                const b = bursts[i];
+                b.age += dt;
+                const arr = b.pts.geometry.attributes.position.array;
+                for (let j = 0; j < b.vel.length; j++) {
+                    b.vel[j].y -= 4 * dt;
+                    arr[j * 3] += b.vel[j].x * dt;
+                    arr[j * 3 + 1] += b.vel[j].y * dt;
+                    arr[j * 3 + 2] += b.vel[j].z * dt;
+                }
+                b.pts.geometry.attributes.position.needsUpdate = true;
+                b.pts.material.opacity = Math.max(0, 1 - b.age / b.life);
+                if (b.age >= b.life) {
+                    scene.remove(b.pts);
+                    b.pts.geometry.dispose();
+                    b.pts.material.dispose();
+                    bursts.splice(i, 1);
+                }
+            }
+        }
+
+        function celebrate() {
+            const colors = [0xff6b6b, 0xfeca57, 0x48dbfb, 0x1dd1a1, 0xf368e0, 0xffffff];
+            for (let i = 0; i < 14; i++) {
+                setTimeout(() => {
+                    burst(
+                        new THREE.Vector3((Math.random() - 0.5) * 10, (Math.random() - 0.2) * 4, 2),
+                        colors[i % colors.length], 80, 5, 2.4
+                    );
+                }, i * 120);
+            }
+        }
+
+        /* ============ Input (raycasting) ============ */
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2(-10, -10);
+        const parallax = new THREE.Vector2(0, 0);
+        let pointerActive = false;
+        let hovered = null;
+
+        function setPointer(e) {
+            const r = canvas.getBoundingClientRect();
+            pointer.set(((e.clientX - r.left) / r.width) * 2 - 1,
+                -((e.clientY - r.top) / r.height) * 2 + 1);
+            parallax.set(THREE.MathUtils.clamp(pointer.x, -1, 1), THREE.MathUtils.clamp(pointer.y, -1, 1));
+        }
+
+        function pick() {
+            if (!pointerActive) { hovered = null; return; }
+            raycaster.setFromCamera(pointer, camera);
+            const hit = raycaster.intersectObjects(cards, false)[0];
+            hovered = hit ? hit.object : null;
+        }
+
+        window.addEventListener("pointermove", (e) => {
+            pointerActive = e.target === canvas;
+            setPointer(e);
+        });
+        canvas.addEventListener("pointerdown", (e) => {
+            setPointer(e);
+            pointerActive = true;
+            pick();
+            if (hovered) flipCard(hovered);
+        });
+        canvas.addEventListener("pointerup", (e) => {
+            if (e.pointerType !== "mouse") { pointerActive = false; hovered = null; }
+        });
+        document.addEventListener("pointerleave", () => { pointerActive = false; });
+
+        /* ============ Game logic ============ */
+        let first = null, second = null, lock = true, won = false;
+        let moves = 0, matched = 0, total = 0, seconds = 0, timer = null, gameId = 0;
+
+        const bestKey = () => "memory3d-best-" + levelEl.value;
+
+        function loadBest() {
+            let v = null;
+            try { v = localStorage.getItem(bestKey()); } catch (e) { }
+            bestEl.textContent = v ? v : "-";
+        }
+
+        function startTimer() {
+            clearInterval(timer);
+            timer = setInterval(() => {
+                seconds++;
+                timeEl.textContent = seconds + "s";
+            }, 1000);
+        }
+
+        function setFlip(m, flipped) {
+            const u = m.userData;
+            u.rotFrom = u.rotY;
+            u.rotTo = flipped ? Math.PI : 0;
+            u.flipT = 0;
+            u.flipped = flipped;
+        }
+
+        function markMatched(m) {
+            const u = m.userData;
+            u.matched = true;
+            u.pulseT = 0;
+            u.edgeMat.color.set(0x2cb67d);
+            u.edgeMat.emissive.set(0x2cb67d);
+            u.edgeMat.emissiveIntensity = 0.6;
+            u.faceMat.color.set(0xb8ffcf);
+            burst(m.getWorldPosition(new THREE.Vector3()), 0x7dffb2, 40, 3, 1.1);
+        }
+
+        function flipCard(m) {
+            const u = m.userData;
+            if (lock || u.flipped || u.matched) return;
+            if (!timer) startTimer();
+
+            setFlip(m, true);
+            if (!first) { first = m; return; }
+
+            const a = first, b = m;
+            second = b;
+            moves++;
+            movesEl.textContent = moves;
+            lock = true;
+            const gid = gameId;
+
+            if (a.userData.emoji === b.userData.emoji) {
+                setTimeout(() => {
+                    if (gid !== gameId) return;
+                    markMatched(a);
+                    markMatched(b);
+                    matched++;
+                    first = second = null;
+                    lock = false;
+                    if (matched === total) win();
+                }, 550);
+            } else {
+                setTimeout(() => {
+                    if (gid !== gameId) return;
+                    a.userData.shake = b.userData.shake = 0.5;
+                    burst(a.getWorldPosition(new THREE.Vector3()), 0xff6b6b, 15, 2, 0.7);
+                    burst(b.getWorldPosition(new THREE.Vector3()), 0xff6b6b, 15, 2, 0.7);
+                }, 600);
+                setTimeout(() => {
+                    if (gid !== gameId) return;
+                    setFlip(a, false);
+                    setFlip(b, false);
+                    first = second = null;
+                    lock = false;
+                }, 1250);
+            }
+        }
+
+        function win() {
+            clearInterval(timer);
+            timer = null;
+            won = true;
+
+            let best = null;
+            try { best = parseInt(localStorage.getItem(bestKey())); } catch (e) { }
+            if (!best || moves < best) {
+                try { localStorage.setItem(bestKey(), moves); } catch (e) { }
+                loadBest();
+            }
+
+            $("winMoves").textContent = moves;
+            $("winTime").textContent = seconds + "s";
+            celebrate();
+            setTimeout(() => winModal.show(), 1200);
+        }
+
+        async function newGame() {
+            gameId++;
+            const gid = gameId;
+            clearInterval(timer);
+            timer = null;
+            first = second = null;
+            lock = true;
+            won = false;
+            moves = matched = seconds = 0;
+            movesEl.textContent = "0";
+            timeEl.textContent = "0s";
+            total = parseInt(levelEl.value);
+            loadBest();
+
+            let deck;
+            try {
+                const res = await fetch("/api/cards?pairs=" + total);
+                deck = await res.json();
+            } catch (e) {
+                console.error("Could not load cards", e);
+                return;
+            }
+            if (gid !== gameId) return;
+
+            buildBoard(deck);
+            setTimeout(() => { if (gid === gameId) lock = false; }, deck.length * 60 + 900);
+        }
+
+        /* ============ Per-card animation ============ */
+        function updateCard(m, dt, t) {
+            const u = m.userData;
+
+            u.introTime += dt;
+            const p = THREE.MathUtils.clamp(u.introTime / 0.9, 0, 1);
+            const e = easeOutCubic(p);
+
+            if (u.flipT < 1) {
+                u.flipT = Math.min(1, u.flipT + dt / 0.6);
+                u.rotY = u.rotFrom + (u.rotTo - u.rotFrom) * easeOutBack(u.flipT);
+            }
+            if (u.pulseT < 1) u.pulseT = Math.min(1, u.pulseT + dt / 0.7);
+            if (u.shake > 0) u.shake = Math.max(0, u.shake - dt);
+
+            const hoverTarget = (hovered === m && !u.flipped && !u.matched && !lock) ? 1 : 0;
+            u.hover += (hoverTarget - u.hover) * Math.min(1, dt * 10);
+
+            const lift = Math.sin(Math.PI * u.flipT) * 0.8;
+            const pulse = Math.sin(Math.PI * u.pulseT);
+            const wave = won ? Math.sin(t * 3 + u.index * 0.6) * 0.2 : 0;
+            const shakeX = u.shake > 0 ? Math.sin(t * 70) * 0.07 * (u.shake / 0.5) : 0;
+
+            m.position.set(
+                u.home.x + shakeX,
+                u.home.y + (1 - e) * 8 + wave,
+                u.home.z + lift + u.hover * 0.3 + pulse * 0.8 - (1 - e) * 6
+            );
+            m.rotation.set(
+                (1 - e) * Math.PI - u.hover * 0.2 + (won ? Math.sin(t * 2 + u.index) * 0.15 : 0),
+                u.rotY + u.hover * 0.25,
+                shakeX * 3
+            );
+            m.scale.setScalar(Math.max(0.0001, e * (1 + u.hover * 0.06 + pulse * 0.2)));
+        }
+
+        /* ============ Main loop ============ */
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = Math.min(clock.getDelta(), 0.05);
+            const t = clock.elapsedTime;
+
+            // camera parallax
+            camera.position.x += (parallax.x * 0.9 - camera.position.x) * 0.05;
+            camera.position.y += (parallax.y * 0.6 - camera.position.y) * 0.05;
+            camera.position.z += (camDist - camera.position.z) * 0.08;
+            camera.lookAt(0, 0, 0);
+
+            // background motion
+            stars.rotation.y += dt * 0.02;
+            stars.rotation.x += dt * 0.005;
+            floaters.forEach((f) => {
+                f.rotation.x += f.userData.spin.x * dt;
+                f.rotation.y += f.userData.spin.y * dt;
+                f.rotation.z += f.userData.spin.z * dt;
+                f.position.y = f.userData.baseY + Math.sin(t * 0.6 + f.userData.bob) * 0.6;
+            });
+
+            // gently sway the lights
+            purple.position.x = -7 + Math.sin(t * 0.7) * 3;
+            teal.position.x = 7 + Math.cos(t * 0.6) * 3;
+
+            pick();
+            canvas.style.cursor = hovered && !lock ? "pointer" : "default";
+
+            cards.forEach((m) => updateCard(m, dt, t));
+            updateBursts(dt);
+
+            if (won) board.rotation.y = Math.sin(t * 0.8) * 0.25;
+            else board.rotation.y += (0 - board.rotation.y) * 0.1;
+
+            renderer.render(scene, camera);
+        }
+
+        /* ============ Wire up ============ */
+        window.addEventListener("resize", fitCamera);
+        $("restart").addEventListener("click", newGame);
+        $("playAgain").addEventListener("click", newGame);
+        levelEl.addEventListener("change", newGame);
+
+        fitCamera();
+        newGame();
+        animate();
+    </script>
+</body>
+
+</html>
