@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dashboard - Employee Management</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+
+<body class="bg-light">
+
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="{{ url_for('index') }}">Employee Manager</a>
+            <ul class="navbar-nav">
+                <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint == 'index' %}active{% endif %}"
+                        href="{{ url_for('index') }}">Employees</a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link {% if request.endpoint == 'dashboard' %}active{% endif %}"
+                        href="{{ url_for('dashboard') }}">Dashboard</a>
+                </li>
+            </ul>
+        </div>
+    </nav>
+
+    <div class="container py-4">
+        <h2 class="mb-4">Dashboard</h2>
+
+        <!-- Summary cards -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="card text-center h-100">
+                    <div class="card-body">
+                        <div class="text-muted small">Total Employees</div>
+                        <div class="fs-3 fw-bold">{{ summary.total }}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card text-center h-100">
+                    <div class="card-body">
+                        <div class="text-muted small">Average Salary</div>
+                        <div class="fs-3 fw-bold">{{ "{:,.0f}".format(summary.avg_salary) }}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card text-center h-100">
+                    <div class="card-body">
+                        <div class="text-muted small">Total Payroll</div>
+                        <div class="fs-3 fw-bold">{{ "{:,.0f}".format(summary.payroll) }}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card text-center h-100">
+                    <div class="card-body">
+                        <div class="text-muted small">Highest Salary</div>
+                        <div class="fs-3 fw-bold">{{ "{:,.0f}".format(summary.max_salary) }}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if summary.total == 0 %}
+        <div class="alert alert-info">No employee data yet. Add employees to see analytics.</div>
+        {% else %}
+        <!-- Charts -->
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="card h-100">
+                    <div class="card-header">Employees by Department</div>
+                    <div class="card-body">
+                        <canvas id="deptChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card h-100">
+                    <div class="card-header">Average Salary by Department</div>
+                    <div class="card-body">
+                        <canvas id="avgSalaryChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card h-100">
+                    <div class="card-header">Salary Distribution</div>
+                    <div class="card-body">
+                        <canvas id="rangeChart"></canvas>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card h-100">
+                    <div class="card-header">Top 5 Highest Paid</div>
+                    <div class="card-body">
+                        <canvas id="topChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+    {% if summary.total > 0 %}
+    <script>
+        // Data passed from Flask
+        const deptLabels = {{ dept_labels| tojson }};
+        const deptCounts = {{ dept_counts| tojson }};
+        const deptAvgSalary = {{ dept_avg_salary| tojson }};
+        const rangeLabels = {{ range_labels| tojson }};
+        const rangeCounts = {{ range_counts| tojson }};
+        const topNames = {{ top_names| tojson }};
+        const topSalaries = {{ top_salaries| tojson }};
+
+        const colors = ["#0d6efd", "#198754", "#ffc107", "#dc3545", "#6f42c1"];
+
+        // 1. Employees per department (doughnut)
+        new Chart(document.getElementById("deptChart"), {
+            type: "doughnut",
+            data: {
+                labels: deptLabels,
+                datasets: [{ data: deptCounts, backgroundColor: colors }]
+            },
+            options: { plugins: { legend: { position: "bottom" } } }
+        });
+
+        // 2. Average salary per department (bar)
+        new Chart(document.getElementById("avgSalaryChart"), {
+            type: "bar",
+            data: {
+                labels: deptLabels,
+                datasets: [{
+                    label: "Average salary",
+                    data: deptAvgSalary,
+                    backgroundColor: colors
+                }]
+            },
+            options: {
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true } }
+            }
+        });
+
+        // 3. Salary distribution (bar)
+        new Chart(document.getElementById("rangeChart"), {
+            type: "bar",
+            data: {
+                labels: rangeLabels,
+                datasets: [{
+                    label: "Employees",
+                    data: rangeCounts,
+                    backgroundColor: "#0d6efd"
+                }]
+            },
+            options: {
+                plugins: { legend: { display: false } },
+                scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+            }
+        });
+
+        // 4. Top 5 highest paid (horizontal bar)
+        new Chart(document.getElementById("topChart"), {
+            type: "bar",
+            data: {
+                labels: topNames,
+                datasets: [{
+                    label: "Salary",
+                    data: topSalaries,
+                    backgroundColor: "#198754"
+                }]
+            },
+            options: {
+                indexAxis: "y",
+                plugins: { legend: { display: false } },
+                scales: { x: { beginAtZero: true } }
+            }
+        });
+    </script>
+    {% endif %}
+</body>
+
+</html>
